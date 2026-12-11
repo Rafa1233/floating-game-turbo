@@ -4,28 +4,40 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.TextView
 
 class MainActivity : Activity() {
 
-    private lateinit var statusView: android.widget.TextView
+    private lateinit var serviceBadge: TextView
+    private lateinit var ramMetricView: TextView
+    private lateinit var batMetricView: TextView
+    private lateinit var hzMetricView: TextView
+    private lateinit var overlayChip: TextView
+    private lateinit var notifChip: TextView
+    private lateinit var shizukuStatusView: TextView
+    private lateinit var hzCardSub: TextView
+    private lateinit var toggleTurboBtn: TextView
     private var videoModePip = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         videoModePip = savedInstanceState?.getBoolean("pip") ?: false
+        ShizukuBridge.init(applicationContext) { refreshStatus() }
 
         val root = column().apply {
             setBackgroundColor(TurboColors.bg)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(16), dp(14), dp(16), dp(20))
         }
         val scroll = ScrollView(this).apply {
             addView(root)
@@ -42,156 +54,321 @@ class MainActivity : Activity() {
             insets
         }
 
-        root.addView(label("⚡ FLOATING GAME TURBO", 22f, TurboColors.accent, bold = true))
-        root.addView(
-            label(
-                "Kontrol melayang, catatan, pemutar video lokal & multi-window resmi Android",
-                12f,
-                TurboColors.textMuted
-            )
-        )
-
-        val statusCard = column().apply {
-            background = rounded(TurboColors.card, 16, TurboColors.stroke, 1)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+        val topBar = row().apply {
+            setPadding(0, 0, 0, dp(12))
         }
-        statusView = label("", 13f, TurboColors.textPrimary)
-        statusCard.addView(statusView)
+        val titleCol = column()
+        titleCol.addView(label("⚡ GAME TURBO", 21f, Color.WHITE, bold = true))
+        titleCol.addView(label("Floating Hub • Shizuku • Video Overlay", 11.5f, TurboColors.textMuted))
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        serviceBadge = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        topBar.addView(serviceBadge)
+        root.addView(topBar)
+
+        val heroCard = column().apply {
+            background = rounded(TurboColors.surface, 20, TurboColors.accentStroke, 1)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+
+        val statsRow = row().apply {
+            setPadding(0, 0, 0, dp(14))
+        }
+        fun metricBox(title: String): Pair<LinearLayout, TextView> {
+            val box = column().apply {
+                gravity = Gravity.CENTER
+                background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+            }
+            val valView = label("--", 14f, TurboColors.accent, bold = true).apply {
+                gravity = Gravity.CENTER
+            }
+            val lblView = label(title, 10.5f, TurboColors.textMuted).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            }
+            box.addView(valView)
+            box.addView(lblView)
+            return box to valView
+        }
+
+        val (ramBox, ramVal) = metricBox("RAM Bebas")
+        val (batBox, batVal) = metricBox("Baterai")
+        val (hzBox, hzVal) = metricBox("Layar Aktif")
+        ramMetricView = ramVal
+        batMetricView = batVal
+        hzMetricView = hzVal
+
+        statsRow.addView(ramBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        statsRow.addView(batBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        statsRow.addView(hzBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        heroCard.addView(statsRow)
+
+        toggleTurboBtn = TextView(this).apply {
+            textSize = 14.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            isClickable = true
+            setOnClickListener {
+                if (FloatingService.running) {
+                    stopService(Intent(this@MainActivity, FloatingService::class.java))
+                    refreshStatus()
+                } else {
+                    startFloating(FloatingService.START)
+                }
+            }
+        }
+        heroCard.addView(toggleTurboBtn)
+
         root.addView(
-            statusCard,
+            heroCard,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(8)
-                bottomMargin = dp(12)
+            ).apply { bottomMargin = dp(12) }
+        )
+
+        val permRow = row().apply {
+            setPadding(0, 0, 0, dp(12))
+        }
+        overlayChip = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            isClickable = true
+            setOnClickListener {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: RuntimeException) {
+                    toast("Buka izin tampil di atas aplikasi lain secara manual.")
+                }
+            }
+        }
+        notifChip = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            isClickable = true
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+                } else {
+                    toast("Izin notifikasi sudah aktif.")
+                }
+            }
+        }
+        permRow.addView(overlayChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        permRow.addView(notifChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(permRow)
+
+        // Shizuku Card
+        val shizukuCard = column().apply {
+            background = rounded(TurboColors.surface, 16, TurboColors.stroke, 1)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val shizukuHeader = row().apply { setPadding(0, 0, 0, dp(8)) }
+        shizukuHeader.addView(
+            label("MODE SHIZUKU (TANPA ROOT)", 11.5f, TurboColors.accent, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        shizukuStatusView = label("...", 11f, TurboColors.textMuted)
+        shizukuHeader.addView(shizukuStatusView)
+        shizukuCard.addView(shizukuHeader)
+
+        @Suppress("UseSwitchCompatOrMaterialCode")
+        val shizukuSwitch = Switch(this).apply {
+            text = "Pakai Shizuku untuk buka aplikasi mode Freeform"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            isChecked = prefs().getBoolean("shizukuFreeform", true)
+            setOnCheckedChangeListener { _, value ->
+                prefs().edit().putBoolean("shizukuFreeform", value).apply()
+            }
+        }
+        shizukuCard.addView(shizukuSwitch)
+
+        val shizukuBtnRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        shizukuBtnRow.addView(
+            turboButton("Izinkan Shizuku", TurboColors.accentDark) {
+                if (!ShizukuBridge.requestPermission(this)) {
+                    toast("Jalankan aplikasi Shizuku dulu via Wireless Debugging.")
+                    val launchShizuku = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    if (launchShizuku != null) {
+                        try {
+                            startActivity(launchShizuku)
+                        } catch (_: RuntimeException) {
+                        }
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        )
+        shizukuBtnRow.addView(
+            turboButton("Aktifkan Freeform OS") {
+                ShizukuBridge.enableFreeform(this) { msg ->
+                    toast(msg)
+                    refreshStatus()
+                }
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        shizukuCard.addView(shizukuBtnRow)
+
+        root.addView(
+            shizukuCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        )
+
+        root.addView(
+            label("FITUR CEPAT", 11.5f, TurboColors.textMuted, bold = true).apply {
+                setPadding(dp(2), 0, 0, dp(8))
             }
         )
 
-        fun addBtn(title: String, fill: Int = TurboColors.cardAlt, action: () -> Unit) {
-            root.addView(
-                turboButton(title, fill, action = action),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            )
-        }
-
-        addBtn("1. Izinkan tampil di atas aplikasi lain") {
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            } catch (_: RuntimeException) {
-                toast("Buka pengaturan izin tampil di atas aplikasi lain secara manual.")
+        fun featureCard(
+            icon: String,
+            title: String,
+            subtitle: String,
+            action: () -> Unit
+        ): Pair<LinearLayout, TextView> {
+            val card = column().apply {
+                background = rounded(TurboColors.surface, 16, TurboColors.stroke, 1)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                isClickable = true
+                setOnClickListener { action() }
             }
-        }
-
-        addBtn("2. Izinkan notifikasi layanan") {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
-            } else {
-                toast("Izin notifikasi tersedia.")
+            card.addView(label(icon, 20f, Color.WHITE).apply { setPadding(0, 0, 0, dp(6)) })
+            card.addView(label(title, 13.5f, Color.WHITE, bold = true))
+            val subView = label(subtitle, 11f, TurboColors.textMuted).apply {
+                setPadding(0, dp(3), 0, 0)
             }
+            card.addView(subView)
+            return card to subView
         }
 
-        addBtn("3. Aktifkan Bubble Game Turbo", TurboColors.accentDark) {
-            startFloating(FloatingService.START)
+        val gridRow1 = row().apply { setPadding(0, 0, 0, dp(8)) }
+        val (vidCard, _) = featureCard("🎬", "Video Melayang", "Full layar & cubit zoom") {
+            pickVideo(false)
         }
+        val (pipCard, _) = featureCard("📺", "Video PiP", "Picture-in-Picture OS") {
+            pickVideo(true)
+        }
+        gridRow1.addView(vidCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        gridRow1.addView(pipCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(gridRow1)
 
-        addBtn("Buka / Tutup Catatan Melayang") {
+        val gridRow2 = row().apply { setPadding(0, 0, 0, dp(12)) }
+        val (noteCard, _) = featureCard("📝", "Catatan Melayang", "Tulis di atas game") {
             startFloating(FloatingService.NOTES)
         }
-
-        addBtn("Hentikan semua overlay & layanan", TurboColors.danger) {
-            stopService(Intent(this, FloatingService::class.java))
+        val (hzCard, hzSub) = featureCard("⚡", "Mode 120 Hz", "Standar") {
+            val next = !prefs().getBoolean("highHz", false)
+            prefs().edit().putBoolean("highHz", next).apply()
+            applyHz()
+            if (FloatingService.running) startFloating(FloatingService.REFRESH)
             refreshStatus()
         }
+        hzCardSub = hzSub
+        gridRow2.addView(noteCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        gridRow2.addView(hzCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(gridRow2)
 
-        val switchCard = column().apply {
-            background = rounded(TurboColors.card, 14, TurboColors.stroke, 1)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+        val sysCard = column().apply {
+            background = rounded(TurboColors.surface, 16, TurboColors.stroke, 1)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
-
-        @Suppress("UseSwitchCompatOrMaterialCode")
-        val hzSwitch = Switch(this).apply {
-            text = "Prioritaskan refresh rate hingga 120 Hz (jendela sendiri)"
-            setTextColor(TurboColors.textPrimary)
-            isChecked = prefs().getBoolean("highHz", false)
-            setOnCheckedChangeListener { _, checked ->
-                prefs().edit().putBoolean("highHz", checked).apply()
-                applyHz()
-                if (FloatingService.running) startFloating(FloatingService.REFRESH)
-                refreshStatus()
+        sysCard.addView(
+            label("PENGATURAN PERANGKAT", 11.5f, TurboColors.textMuted, bold = true).apply {
+                setPadding(0, 0, 0, dp(8))
             }
-        }
-        switchCard.addView(hzSwitch)
+        )
 
         @Suppress("UseSwitchCompatOrMaterialCode")
         val freeformSwitch = Switch(this).apply {
-            text = "Coba freeform window jika didukung OS"
-            setTextColor(TurboColors.textPrimary)
+            text = "Coba launchBounds standar OS"
+            textSize = 13f
+            setTextColor(Color.WHITE)
             isChecked = prefs().getBoolean("freeform", true)
             setOnCheckedChangeListener { _, value ->
                 prefs().edit().putBoolean("freeform", value).apply()
             }
         }
-        switchCard.addView(
-            freeformSwitch,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
+        sysCard.addView(freeformSwitch)
+
+        val quickSysRow = row().apply { setPadding(0, dp(10), 0, 0) }
+        quickSysRow.addView(
+            turboButton("Layar") { openSetting(Settings.ACTION_DISPLAY_SETTINGS) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         )
+        quickSysRow.addView(
+            turboButton("Notifikasi") {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    )
+                } catch (_: RuntimeException) {
+                    openSetting(Settings.ACTION_SOUND_SETTINGS)
+                }
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        )
+        quickSysRow.addView(
+            turboButton("Baterai") {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: RuntimeException) {
+                    toast("Buka Info aplikasi secara manual.")
+                }
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        sysCard.addView(quickSysRow)
+
+        val devRow = row().apply { setPadding(0, dp(8), 0, 0) }
+        devRow.addView(
+            turboButton("Opsi Pengembang (Wireless Debugging / Freeform)") {
+                openSetting(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        sysCard.addView(devRow)
 
         root.addView(
-            switchCard,
+            sysCard,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(12)
-            }
+            ).apply { bottomMargin = dp(10) }
         )
-
-        addBtn("Pilih video lokal — Floating Resizable") { pickVideo(false) }
-        addBtn("Pilih video lokal — PiP Android") { pickVideo(true) }
-        addBtn("Pengaturan layar / refresh rate") { openSetting(Settings.ACTION_DISPLAY_SETTINGS) }
-        addBtn("Pengaturan notifikasi / Jangan Ganggu") {
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                )
-            } catch (_: RuntimeException) {
-                openSetting(Settings.ACTION_SOUND_SETTINGS)
-            }
-        }
-        addBtn("Pengaturan baterai aplikasi (HiOS: pilih Tidak Dibatasi)") {
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            } catch (_: RuntimeException) {
-                toast("Buka Info aplikasi secara manual.")
-            }
-        }
-        addBtn("Perbarui status perangkat") { refreshStatus() }
 
         root.addView(
             label(
-                "Catatan: Aplikasi pihak ketiga tidak bisa memaksa aplikasi lain masuk ke overlay sendiri atau mengubah FPS game lain. Pada TECNO HiOS, atur baterai aplikasi ini ke Tidak Dibatasi agar layanan tidak dihentikan sistem.",
+                "Cara pakai Shizuku: Aktifkan Shizuku lewat Wireless Debugging → ketuk 'Izinkan Shizuku' → ketuk 'Aktifkan Freeform OS' (restart HP jika diperlukan). Pada TECNO HiOS, atur baterai ke Tidak Dibatasi agar layanan tetap berjalan.",
                 11f,
                 TurboColors.textMuted
             )
@@ -205,8 +382,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        ShizukuBridge.init(applicationContext) { refreshStatus() }
         applyHz()
         refreshStatus()
+    }
+
+    override fun onDestroy() {
+        ShizukuBridge.setStateListener(null)
+        super.onDestroy()
     }
 
     private fun openSetting(action: String) {
@@ -224,21 +407,62 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        if (!::statusView.isInitialized) return
-        val overlayState = if (Settings.canDrawOverlays(this)) "Diizinkan" else "Belum diizinkan"
-        val freeformState = if (hasFreeform()) "Terdeteksi" else "Tidak dilaporkan OS"
-        val serviceState = if (FloatingService.running) "Aktif" else "Berhenti"
-        statusView.text = buildString {
-            appendLine("Layanan: $serviceState  •  Overlay: $overlayState")
-            appendLine("Freeform OS: $freeformState")
-            appendLine(displayHzSummary())
-            append("${memoryInfo()}  •  ${batteryInfo()}")
-        }
+        if (!::serviceBadge.isInitialized) return
+        val isRun = FloatingService.running
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val hasNotif = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        val highHz = prefs().getBoolean("highHz", false)
+
+        serviceBadge.text = if (isRun) "● AKTIF" else "○ NONAKTIF"
+        serviceBadge.background = rounded(
+            if (isRun) 0x3300E0B8 else 0x1AFFFFFF,
+            14,
+            if (isRun) TurboColors.accentStroke else TurboColors.stroke,
+            1
+        )
+        serviceBadge.setTextColor(if (isRun) TurboColors.accent else TurboColors.textMuted)
+
+        toggleTurboBtn.text = if (isRun) "Hentikan Bubble Game Turbo" else "Aktifkan Bubble Game Turbo"
+        toggleTurboBtn.background = rounded(
+            if (isRun) TurboColors.danger else TurboColors.accentDark,
+            14,
+            if (isRun) Color.TRANSPARENT else TurboColors.accentStroke,
+            1
+        )
+
+        ramMetricView.text = ramMetric()
+        batMetricView.text = batteryMetric()
+        hzMetricView.text = "${activeHzText()} / ${maxHzText()}"
+
+        overlayChip.text = if (hasOverlay) "✓ Overlay Aktif" else "⚠ Izinkan Overlay"
+        overlayChip.background = rounded(
+            if (hasOverlay) 0x2200E0B8 else 0x33B93242,
+            12,
+            if (hasOverlay) TurboColors.accentStroke else TurboColors.danger,
+            1
+        )
+
+        notifChip.text = if (hasNotif) "✓ Notifikasi Aktif" else "⚠ Izinkan Notifikasi"
+        notifChip.background = rounded(
+            if (hasNotif) 0x2200E0B8 else 0x22FFFFFF,
+            12,
+            if (hasNotif) TurboColors.accentStroke else TurboColors.stroke,
+            1
+        )
+
+        shizukuStatusView.text = ShizukuBridge.statusText()
+        shizukuStatusView.setTextColor(
+            if (ShizukuBridge.isReady()) TurboColors.accent else TurboColors.textMuted
+        )
+
+        hzCardSub.text = if (highHz) "Aktif (maks ${maxHzText()})" else "Standar (ketuk aktifkan)"
     }
 
     private fun startFloating(action: String, uri: Uri? = null) {
         if (!Settings.canDrawOverlays(this)) {
-            toast("Aktifkan izin tampil di atas aplikasi lain terlebih dahulu.")
+            toast("Ketuk 'Izinkan Overlay' terlebih dahulu.")
             return
         }
         try {
@@ -248,14 +472,10 @@ class MainActivity : Activity() {
                     .setData(uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
-            handlerRefresh()
+            window.decorView.postDelayed({ refreshStatus() }, 350)
         } catch (_: RuntimeException) {
             toast("Layanan gagal dimulai. Coba lagi dari halaman ini.")
         }
-    }
-
-    private fun handlerRefresh() {
-        window.decorView.postDelayed({ refreshStatus() }, 350)
     }
 
     private fun pickVideo(pip: Boolean) {

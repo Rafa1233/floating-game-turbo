@@ -25,16 +25,18 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal object TurboColors {
-    val bg = Color.rgb(10, 16, 28)
-    val card = Color.rgb(19, 30, 48)
-    val cardAlt = Color.rgb(25, 39, 61)
-    val accent = Color.rgb(0, 212, 177)
-    val accentDark = Color.rgb(12, 118, 104)
-    val stroke = Color.rgb(38, 63, 92)
+    val bg = Color.rgb(9, 13, 22)
+    val surface = Color.rgb(16, 23, 36)
+    val card = Color.rgb(22, 32, 49)
+    val cardAlt = Color.rgb(30, 44, 66)
+    val accent = Color.rgb(0, 224, 184)
+    val accentDark = Color.rgb(11, 108, 95)
+    val stroke = Color.argb(55, 255, 255, 255)
+    val accentStroke = Color.argb(120, 0, 224, 184)
     val textPrimary = Color.WHITE
-    val textMuted = Color.rgb(165, 184, 206)
-    val gold = Color.rgb(255, 193, 7)
-    val danger = Color.rgb(190, 58, 72)
+    val textMuted = Color.rgb(154, 173, 196)
+    val gold = Color.rgb(255, 196, 46)
+    val danger = Color.rgb(185, 50, 66)
 }
 
 internal fun Context.dp(n: Int): Int = (n * resources.displayMetrics.density).roundToInt()
@@ -77,7 +79,6 @@ internal fun Context.label(
     textSize = size
     setTextColor(color)
     if (bold) setTypeface(typeface, Typeface.BOLD)
-    setPadding(dp(8), dp(5), dp(8), dp(5))
 }
 
 internal fun Context.turboButton(
@@ -88,12 +89,12 @@ internal fun Context.turboButton(
 ): Button = Button(this).apply {
     text = s
     isAllCaps = false
-    textSize = 13f
+    textSize = 12.5f
     setTextColor(textColor)
     background = rounded(fillColor, 12, TurboColors.stroke, 1)
     setPadding(dp(12), dp(8), dp(12), dp(8))
-    minHeight = dp(40)
-    minimumHeight = dp(40)
+    minHeight = dp(38)
+    minimumHeight = dp(38)
     setOnClickListener { action() }
 }
 
@@ -126,31 +127,34 @@ internal fun Context.loadInstalledApps(): List<AppEntry> {
 internal fun Context.hasFreeform(): Boolean =
     packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
 
-internal fun Context.launchApp(entry: AppEntry, floating: Boolean) {
+internal fun Context.launchApp(entry: AppEntry, tryFreeform: Boolean) {
     val intent = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)
         .setComponent(entry.component)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
-        if (floating && hasFreeform()) {
+        if (tryFreeform) {
             val b = getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds
             if (b != null) {
                 val w = b.width()
                 val h = b.height()
                 val options = ActivityOptions.makeBasic()
-                    .setLaunchBounds(Rect(w / 6, h / 5, w * 5 / 6, h * 3 / 5))
+                    .setLaunchBounds(Rect(w / 7, h / 6, w * 6 / 7, h * 4 / 6))
                 startActivity(intent, options.toBundle())
-                toast("Jendela freeform diminta; hasil ditentukan OS.")
                 return
             }
         }
         startActivity(intent)
-        if (floating) {
-            toast("Freeform tidak dilaporkan sistem; dibuka normal.")
-        }
     } catch (_: RuntimeException) {
         toast("Tidak dapat membuka ${entry.title}.")
     }
+}
+
+internal fun Context.ramMetric(): String {
+    val info = ActivityManager.MemoryInfo()
+    getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+    val availGb = info.availMem / 1073741824f
+    return String.format(Locale.US, "%.1f GB", availGb)
 }
 
 internal fun Context.memoryInfo(): String {
@@ -158,10 +162,10 @@ internal fun Context.memoryInfo(): String {
     getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
     val avail = info.availMem / 1048576L
     val total = info.totalMem / 1048576L
-    return "RAM: $avail / $total MB"
+    return "RAM $avail/$total MB"
 }
 
-internal fun Context.batteryInfo(): String {
+internal fun Context.batteryMetric(): String {
     val intent = try {
         registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     } catch (_: RuntimeException) {
@@ -173,9 +177,9 @@ internal fun Context.batteryInfo(): String {
     val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
     val tempC = tempTenths / 10f
     return if (pct >= 0) {
-        String.format(Locale.US, "Baterai: %d%% (%.1f°C)", pct, tempC)
+        String.format(Locale.US, "%d%% • %.0f°C", pct, tempC)
     } else {
-        "Baterai: --%"
+        "--%"
     }
 }
 
@@ -193,9 +197,16 @@ internal fun Context.preferredDisplayMode(): Display.Mode? {
         .maxByOrNull { it.refreshRate }
 }
 
-internal fun Context.displayHzSummary(): String {
+internal fun Context.activeHzText(): String {
     val display = getSystemService(DisplayManager::class.java)
-        ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return "Layar: tidak tersedia"
+        ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return "-- Hz"
+    val current = display.mode
+    return String.format(Locale.US, "%.0f Hz", current.refreshRate)
+}
+
+internal fun Context.maxHzText(): String {
+    val display = getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return "-- Hz"
     val current = display.mode
     val maxHz = display.supportedModes
         .filter {
@@ -203,12 +214,7 @@ internal fun Context.displayHzSummary(): String {
                 it.physicalHeight == current.physicalHeight
         }
         .maxOfOrNull { it.refreshRate } ?: current.refreshRate
-    return String.format(
-        Locale.US,
-        "Layar aktif: %.0f Hz (maks perangkat: %.0f Hz)",
-        current.refreshRate,
-        maxHz
-    )
+    return String.format(Locale.US, "%.0f Hz", maxHz)
 }
 
 internal fun WindowManager.LayoutParams.applyPreferredRefresh(context: Context) {

@@ -20,9 +20,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -76,27 +78,30 @@ class FloatingService : Service() {
     private var np: WindowManager.LayoutParams? = null
     private var notesEditable = true
 
-    private var videoBox: LinearLayout? = null
+    private var videoBox: FrameLayout? = null
     private var vp: WindowManager.LayoutParams? = null
     private var player: VideoView? = null
     private var mediaPlayerRef: MediaPlayer? = null
-    private var videoSize = 0
     private var videoWidth = 16
     private var videoHeight = 9
     private var isMuted = false
+    private var isVideoMinimized = false
     private var controlsVisible = true
     private var userSeeking = false
     private var resumeAfterTransientLoss = false
     private var audioFocus: AudioFocusHelper? = null
 
-    private var videoTopBar: LinearLayout? = null
+    private var controlsOverlay: FrameLayout? = null
     private var videoBottomBar: LinearLayout? = null
+    private var videoMinBtn: TextView? = null
+    private var videoFullBtn: TextView? = null
     private var videoPlayBtn: TextView? = null
     private var videoMuteBtn: TextView? = null
     private var videoTimeLabel: TextView? = null
     private var videoSeekBar: SeekBar? = null
 
     private val tuckRunnable = Runnable { tuckBubble() }
+    private val autoHideControlsRunnable = Runnable { setVideoControlsVisible(false) }
 
     private val permissionCheck = object : Runnable {
         override fun run() {
@@ -133,6 +138,7 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = requireNotNull(getSystemService(WindowManager::class.java))
+        ShizukuBridge.init(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -179,7 +185,7 @@ class FloatingService : Service() {
         )
         val notification = Notification.Builder(this, "floating")
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Floating Game Turbo aktif")
+            .setContentTitle("Game Turbo aktif")
             .setContentText("Ketuk untuk pengaturan atau hentikan layanan.")
             .setContentIntent(open)
             .setOngoing(true)
@@ -301,7 +307,7 @@ class FloatingService : Service() {
 
     private fun scheduleTuck() {
         handler.removeCallbacks(tuckRunnable)
-        if (panel == null) handler.postDelayed(tuckRunnable, 2500)
+        if (panel == null) handler.postDelayed(tuckRunnable, 2000)
     }
 
     private fun snapBubble() {
@@ -317,9 +323,14 @@ class FloatingService : Service() {
         val p = bp ?: return
         if (panel != null) return
         tucked = true
-        p.width = dp(27)
-        bubble?.text = if (leftEdge) "›" else "‹"
+        p.width = dp(8)
+        p.height = dp(64)
         p.x = if (leftEdge) 0 else screen().width() - p.width
+        bubble?.apply {
+            text = ""
+            alpha = 0.50f
+            background = rounded(0xCCFFFFFF.toInt(), 4)
+        }
         clamp(p)
         update(bubble, p)
     }
@@ -327,27 +338,32 @@ class FloatingService : Service() {
     private fun expandBubble() {
         val p = bp ?: return
         tucked = false
-        p.width = dp(54)
-        bubble?.text = "GT"
+        p.width = dp(48)
+        p.height = dp(48)
         p.x = if (leftEdge) 0 else screen().width() - p.width
+        bubble?.apply {
+            text = "⚡"
+            textSize = 18f
+            alpha = 0.95f
+            background = rounded(0xCC0D1624.toInt(), 24, 0xBBFFFFFF.toInt(), 1)
+        }
         clamp(p)
         update(bubble, p)
     }
 
     private fun createBubble() {
         val s = screen()
-        val p = baseParams(dp(54), dp(54)).apply {
-            x = s.width() - dp(54)
+        val p = baseParams(dp(48), dp(48)).apply {
+            x = s.width() - dp(48)
             y = s.height() / 3
         }
         val v = TextView(this).apply {
-            text = "GT"
-            textSize = 16f
+            text = "⚡"
+            textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = rounded(TurboColors.accentDark, 27, TurboColors.accent, 2)
-            contentDescription = "Buka Floating Game Turbo"
+            background = rounded(0xCC0D1624.toInt(), 24, 0xBBFFFFFF.toInt(), 1)
+            contentDescription = "Buka Game Turbo"
             isClickable = true
             setOnClickListener {
                 if (panel == null) showPanel() else closePanel()
@@ -423,6 +439,18 @@ class FloatingService : Service() {
         }
     }
 
+    private fun launchSelectedApp(entry: AppEntry) {
+        val useShizuku = prefs().getBoolean("shizukuFreeform", true)
+        val tryFreeform = prefs().getBoolean("freeform", true)
+        if (useShizuku && ShizukuBridge.isReady()) {
+            ShizukuBridge.launchFreeform(this, entry) {
+                launchApp(entry, tryFreeform)
+            }
+        } else {
+            launchApp(entry, tryFreeform)
+        }
+    }
+
     private fun closePanel() {
         hideKeyboard(panel)
         remove(panel)
@@ -440,54 +468,103 @@ class FloatingService : Service() {
         handler.removeCallbacks(tuckRunnable)
 
         val root = column().apply {
-            background = rounded(TurboColors.bg, 18, TurboColors.accent, 1)
+            background = rounded(0xEB0A101B.toInt(), 20, 0x33FFFFFF, 1)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
         val header = row()
         header.addView(
-            label("⚡ GAME TURBO", 17f, TurboColors.accent, bold = true),
+            label("⚡ GAME TURBO", 15f, Color.WHITE, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
-        header.addView(turboButton("×", TurboColors.cardAlt) { closePanel() })
+        val closeBtn = TextView(this).apply {
+            text = "×"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(0x22FFFFFF, 14)
+            setPadding(dp(10), dp(2), dp(10), dp(2))
+            setOnClickListener { closePanel() }
+        }
+        header.addView(closeBtn)
         root.addView(header)
 
-        val telemetry = label("${memoryInfo()}  •  ${batteryInfo()}", 11f, TurboColors.textMuted)
+        val shizukuTag = if (ShizukuBridge.isReady()) "Shizuku ON" else "Shizuku OFF"
+        val telemetry = label(
+            "${ramMetric()}  •  ${batteryMetric()}  •  ${activeHzText()}  •  $shizukuTag",
+            10.5f,
+            TurboColors.accent
+        ).apply {
+            setPadding(0, dp(4), 0, dp(8))
+        }
         root.addView(telemetry)
 
-        val quickRow = row().apply { setPadding(0, dp(4), 0, dp(6)) }
-        quickRow.addView(
-            turboButton("📝 Catatan", TurboColors.card) {
-                closePanel()
-                toggleNotes()
-            },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
+        val quickRow = row().apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        fun quickTile(iconText: String, titleText: String, active: Boolean = false, action: () -> Unit) {
+            val tile = column().apply {
+                gravity = Gravity.CENTER
+                background = rounded(
+                    if (active) 0x3300E0B8 else 0x1AFFFFFF,
+                    12,
+                    if (active) TurboColors.accentStroke else 0x1AFFFFFF,
+                    1
+                )
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                isClickable = true
+                setOnClickListener { action() }
             }
-        )
-        quickRow.addView(
-            turboButton("⚙ Pengaturan", TurboColors.card) {
-                closePanel()
-                try {
-                    startActivity(
-                        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (_: RuntimeException) {
-                    toast("Buka aplikasi dari launcher.")
+            tile.addView(label(iconText, 15f, Color.WHITE).apply { gravity = Gravity.CENTER })
+            tile.addView(label(titleText, 10.5f, TurboColors.textMuted).apply { gravity = Gravity.CENTER })
+            quickRow.addView(
+                tile,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(5)
                 }
-            },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+            )
+        }
+
+        quickTile("📝", "Catatan") {
+            closePanel()
+            toggleNotes()
+        }
+        quickTile("🎬", "Video") {
+            closePanel()
+            try {
+                startActivity(
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: RuntimeException) {
+            }
+        }
+        val hzActive = prefs().getBoolean("highHz", false)
+        quickTile("⚡", if (hzActive) "120Hz ON" else "120Hz", hzActive) {
+            val next = !prefs().getBoolean("highHz", false)
+            prefs().edit().putBoolean("highHz", next).apply()
+            refreshHz()
+            toast(if (next) "Prioritas hingga 120 Hz aktif" else "Refresh rate standar")
+            showPanel()
+        }
+        quickTile("⚙", "Atur") {
+            closePanel()
+            try {
+                startActivity(
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: RuntimeException) {
+            }
+        }
         root.addView(quickRow)
 
         val searchRow = row().apply {
-            background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
-            setPadding(dp(8), dp(2), dp(6), dp(2))
+            background = rounded(0x14FFFFFF, 12, 0x22FFFFFF, 1)
+            setPadding(dp(10), dp(2), dp(6), dp(2))
         }
         lateinit var searchBox: EditText
         val clearBtn = TextView(this).apply {
             text = "✕"
-            textSize = 14f
+            textSize = 13f
             setTextColor(TurboColors.textMuted)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             visibility = View.GONE
@@ -498,14 +575,14 @@ class FloatingService : Service() {
             }
         }
         searchBox = EditText(this).apply {
-            hint = "Ketuk untuk cari aplikasi..."
+            hint = "Cari game atau aplikasi..."
             setHintTextColor(TurboColors.textMuted)
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 12.5f
             background = null
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(0, dp(7), 0, dp(7))
             setOnClickListener {
                 setWindowFocusable(panel, pp, true)
                 showKeyboard(this)
@@ -527,10 +604,7 @@ class FloatingService : Service() {
                 }
             }
         }
-        searchRow.addView(
-            searchBox,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        searchRow.addView(searchBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         searchRow.addView(clearBtn)
         root.addView(
             searchRow,
@@ -540,17 +614,19 @@ class FloatingService : Service() {
             ).apply { bottomMargin = dp(8) }
         )
 
-        val appList = column()
-        val loadingLabel = label("Memuat daftar aplikasi...", 12f, TurboColors.textMuted)
-        appList.addView(loadingLabel)
-        val scroll = ScrollView(this).apply { addView(appList) }
+        val gridContainer = column()
+        gridContainer.addView(label("Memuat aplikasi...", 12f, TurboColors.textMuted))
+        val scroll = ScrollView(this).apply { addView(gridContainer) }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(
-            label("Ketuk untuk buka • Tahan nama untuk favorit ★", 11f, TurboColors.textMuted)
+            label("Ketuk ikon untuk buka • Tahan untuk favorit ★", 10f, TurboColors.textMuted).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, 0)
+            }
         )
 
         fun renderApps() {
-            appList.removeAllViews()
+            gridContainer.removeAllViews()
             val fav = prefs().getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
             val q = searchQuery.trim().lowercase(Locale.getDefault())
             val filtered = cachedApps.filter {
@@ -558,74 +634,96 @@ class FloatingService : Service() {
             }.sortedByDescending { it.component.flattenToString() in fav }
 
             if (filtered.isEmpty()) {
-                appList.addView(label("Tidak ada aplikasi yang cocok.", 13f, TurboColors.textMuted))
+                gridContainer.addView(label("Tidak ada aplikasi yang cocok.", 12f, TurboColors.textMuted))
                 return
             }
 
-            filtered.forEach { entry ->
-                val key = entry.component.flattenToString()
-                val isFav = key in fav
-                val itemRow = row().apply {
-                    background = rounded(
-                        if (isFav) TurboColors.cardAlt else TurboColors.card,
-                        12,
-                        if (isFav) TurboColors.accentDark else TurboColors.stroke,
-                        1
+            filtered.chunked(3).forEach { chunk ->
+                val rowLine = row().apply {
+                    gravity = Gravity.TOP
+                    setPadding(0, 0, 0, dp(6))
+                }
+                for (i in 0 until 3) {
+                    if (i >= chunk.size) {
+                        rowLine.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                        continue
+                    }
+                    val entry = chunk[i]
+                    val key = entry.component.flattenToString()
+                    val isFav = key in fav
+
+                    val tile = column().apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        background = rounded(
+                            if (isFav) 0x2600E0B8 else 0x12FFFFFF,
+                            14,
+                            if (isFav) TurboColors.accentStroke else Color.TRANSPARENT,
+                            1
+                        )
+                        setPadding(dp(6), dp(8), dp(6), dp(8))
+                        isClickable = true
+                        setOnClickListener {
+                            closePanel()
+                            launchSelectedApp(entry)
+                        }
+                        setOnLongClickListener {
+                            val next = (prefs().getStringSet("favorites", emptySet()) ?: emptySet())
+                                .toMutableSet()
+                            if (!next.add(key)) next.remove(key)
+                            prefs().edit().putStringSet("favorites", next).apply()
+                            renderApps()
+                            true
+                        }
+                    }
+
+                    val iconBox = FrameLayout(this)
+                    val iconView = ImageView(this).apply {
+                        if (entry.icon != null) {
+                            setImageDrawable(entry.icon)
+                        } else {
+                            setImageResource(android.R.drawable.sym_def_app_icon)
+                        }
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    iconBox.addView(
+                        iconView,
+                        FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER)
                     )
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                    isClickable = true
-                    setOnClickListener {
-                        closePanel()
-                        launchApp(entry, prefs().getBoolean("freeform", true))
-                    }
-                    setOnLongClickListener {
-                        val next = (prefs().getStringSet("favorites", emptySet()) ?: emptySet())
-                            .toMutableSet()
-                        if (!next.add(key)) next.remove(key)
-                        prefs().edit().putStringSet("favorites", next).apply()
-                        renderApps()
-                        true
-                    }
-                }
-                val iconView = ImageView(this).apply {
-                    if (entry.icon != null) {
-                        setImageDrawable(entry.icon)
-                    } else {
-                        setImageResource(android.R.drawable.sym_def_app_icon)
-                    }
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                }
-                itemRow.addView(
-                    iconView,
-                    LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) }
-                )
-                val titleView = TextView(this).apply {
-                    text = entry.title
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    maxLines = 1
-                }
-                itemRow.addView(
-                    titleView,
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                )
-                if (isFav) {
-                    itemRow.addView(
-                        TextView(this).apply {
+                    if (isFav) {
+                        val star = TextView(this).apply {
                             text = "★"
-                            textSize = 15f
+                            textSize = 11f
                             setTextColor(TurboColors.gold)
-                            setPadding(dp(6), 0, 0, 0)
+                        }
+                        iconBox.addView(
+                            star,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.TOP or Gravity.END
+                            )
+                        )
+                    }
+                    tile.addView(iconBox, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    val titleView = TextView(this).apply {
+                        text = entry.title
+                        textSize = 11f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(4), 0, 0)
+                    }
+                    tile.addView(titleView)
+
+                    rowLine.addView(
+                        tile,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (i < 2) marginEnd = dp(6)
                         }
                     )
                 }
-                appList.addView(
-                    itemRow,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(6) }
-                )
+                gridContainer.addView(rowLine)
             }
         }
 
@@ -640,9 +738,9 @@ class FloatingService : Service() {
         })
 
         val s = screen()
-        val p = baseParams(minOf(dp(330), s.width()), minOf(dp(470), s.height())).apply {
-            x = if (leftEdge) 0 else s.width() - width
-            y = (bp?.y ?: 0).coerceAtMost(max(0, s.height() - height))
+        val p = baseParams(minOf(dp(300), s.width()), minOf(dp(440), s.height())).apply {
+            x = if (leftEdge) dp(8) else max(0, s.width() - width - dp(8))
+            y = (bp?.y ?: dp(40)).coerceAtMost(max(0, s.height() - height))
         }
         try {
             wm.addView(root, p)
@@ -688,12 +786,12 @@ class FloatingService : Service() {
         notesEditable = true
 
         val root = column().apply {
-            background = rounded(TurboColors.bg, 16, TurboColors.accent, 1)
+            background = rounded(0xEB0A101B.toInt(), 16, TurboColors.accentStroke, 1)
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
 
         val header = row()
-        val dragHandle = label("↔ Catatan Melayang", 13f, TurboColors.accent, bold = true).apply {
+        val dragHandle = label("↔ Catatan", 13f, TurboColors.accent, bold = true).apply {
             isClickable = true
         }
         header.addView(dragHandle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -701,10 +799,10 @@ class FloatingService : Service() {
         lateinit var noteInput: EditText
         val modeBtn = TextView(this).apply {
             text = "✎ Ketik"
-            textSize = 12f
+            textSize = 11.5f
             setTextColor(Color.WHITE)
             background = rounded(TurboColors.accentDark, 10)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(9), dp(5), dp(9), dp(5))
         }
         modeBtn.setOnClickListener {
             notesEditable = !notesEditable
@@ -730,7 +828,7 @@ class FloatingService : Service() {
             text = "🗑"
             textSize = 14f
             setTextColor(TurboColors.textMuted)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             setOnClickListener {
                 noteInput.setText("")
                 prefs().edit().putString("floating_note", "").apply()
@@ -742,19 +840,19 @@ class FloatingService : Service() {
             text = "×"
             textSize = 18f
             setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(4), dp(8), dp(4))
+            setPadding(dp(10), dp(2), dp(6), dp(2))
             setOnClickListener { closeNotes() }
         }
         header.addView(closeBtn)
         root.addView(header)
 
         noteInput = EditText(this).apply {
-            hint = "Tulis catatan game, build item, atau pengingat di sini..."
+            hint = "Tulis catatan atau strategi di sini..."
             setHintTextColor(TurboColors.textMuted)
             setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.TOP or Gravity.START
-            background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
+            background = rounded(0x14FFFFFF, 12, 0x22FFFFFF, 1)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setText(prefs().getString("floating_note", "") ?: "")
             setOnClickListener {
@@ -782,12 +880,9 @@ class FloatingService : Service() {
                 1f
             ).apply { topMargin = dp(6) }
         )
-        root.addView(
-            label("Klik '🔒 Kunci' agar sentuhan game tetap lancar tanpa keyboard.", 10f, TurboColors.textMuted)
-        )
 
         val s = screen()
-        val p = baseParams(minOf(dp(290), s.width()), minOf(dp(220), s.height()), focusable = true).apply {
+        val p = baseParams(minOf(dp(280), s.width()), minOf(dp(210), s.height()), focusable = true).apply {
             x = dp(12)
             y = dp(84)
         }
@@ -805,6 +900,7 @@ class FloatingService : Service() {
 
     private fun closeVideo() {
         handler.removeCallbacks(videoProgressTick)
+        handler.removeCallbacks(autoHideControlsRunnable)
         audioFocus?.abandon()
         audioFocus = null
         mediaPlayerRef = null
@@ -816,8 +912,10 @@ class FloatingService : Service() {
         player = null
         videoBox = null
         vp = null
-        videoTopBar = null
+        controlsOverlay = null
         videoBottomBar = null
+        videoMinBtn = null
+        videoFullBtn = null
         videoPlayBtn = null
         videoMuteBtn = null
         videoTimeLabel = null
@@ -830,36 +928,70 @@ class FloatingService : Service() {
         }
     }
 
-    private fun sizeVideo() {
-        val p = vp ?: return
+    private fun computeAspectSize(targetWidth: Int): Pair<Int, Int> {
         val s = screen()
         val safeW = max(1, videoWidth)
         val safeH = max(1, videoHeight)
         val aspect = safeW.toFloat() / safeH.toFloat()
-        val barsHeight = if (controlsVisible) dp(84) else 0
+        val minW = dp(120).coerceAtMost(s.width())
 
-        val targetW = when (videoSize) {
-            0 -> minOf(dp(280), s.width())
-            1 -> (s.width() * 0.80f).roundToInt().coerceAtLeast(dp(220))
-            else -> s.width()
+        var w = targetWidth.coerceIn(minW, s.width())
+        var h = (w / aspect).roundToInt().coerceAtLeast(dp(72))
+        if (h > s.height()) {
+            h = s.height()
+            w = (h * aspect).roundToInt().coerceIn(minW, s.width())
         }
-        val idealVideoH = (targetW / aspect).roundToInt()
-        val totalH = (idealVideoH + barsHeight).coerceIn(dp(140), s.height())
-        val finalW = if (idealVideoH + barsHeight > s.height()) {
-            val availVideoH = max(dp(90), s.height() - barsHeight)
-            (availVideoH * aspect).roundToInt().coerceIn(dp(160), s.width())
+        return w to h
+    }
+
+    private fun applyVideoFullFit() {
+        val p = vp ?: return
+        val s = screen()
+        isVideoMinimized = false
+        val (w, h) = computeAspectSize(s.width())
+        p.width = w
+        p.height = h
+        p.x = (s.width() - w) / 2
+        p.y = (s.height() - h) / 2
+        clamp(p)
+        update(videoBox, p)
+        updateVideoControlMode()
+    }
+
+    private fun toggleVideoMinimize() {
+        val p = vp ?: return
+        val s = screen()
+        isVideoMinimized = !isVideoMinimized
+        val targetW = if (isVideoMinimized) dp(132) else (s.width() * 0.85f).roundToInt()
+        val (w, h) = computeAspectSize(targetW)
+        p.width = w
+        p.height = h
+        if (isVideoMinimized) {
+            p.x = max(0, s.width() - w - dp(10))
+            p.y = dp(48)
         } else {
-            targetW
-        }
-
-        p.width = finalW
-        p.height = totalH
-        if (videoSize == 2) {
-            p.x = (s.width() - p.width) / 2
-            p.y = (s.height() - p.height) / 2
+            p.x = (s.width() - w) / 2
+            p.y = (s.height() - h) / 2
         }
         clamp(p)
         update(videoBox, p)
+        updateVideoControlMode()
+        setVideoControlsVisible(true)
+    }
+
+    private fun updateVideoControlMode() {
+        videoMinBtn?.text = if (isVideoMinimized) "▢" else "—"
+        videoFullBtn?.visibility = if (isVideoMinimized) View.GONE else View.VISIBLE
+        videoBottomBar?.visibility = if (isVideoMinimized) View.GONE else View.VISIBLE
+    }
+
+    private fun setVideoControlsVisible(visible: Boolean) {
+        controlsVisible = visible
+        controlsOverlay?.visibility = if (visible) View.VISIBLE else View.GONE
+        handler.removeCallbacks(autoHideControlsRunnable)
+        if (visible && !isVideoMinimized) {
+            handler.postDelayed(autoHideControlsRunnable, 3000)
+        }
     }
 
     private fun applyVolume() {
@@ -871,21 +1003,14 @@ class FloatingService : Service() {
         }
     }
 
-    private fun toggleControlsVisibility() {
-        controlsVisible = !controlsVisible
-        val vis = if (controlsVisible) View.VISIBLE else View.GONE
-        videoTopBar?.visibility = vis
-        videoBottomBar?.visibility = vis
-        sizeVideo()
-    }
-
+    @SuppressLint("ClickableViewAccessibility")
     private fun showVideo(uri: Uri) {
         closePanel()
         closeVideo()
-        videoSize = 0
         videoWidth = 16
         videoHeight = 9
         isMuted = false
+        isVideoMinimized = false
         controlsVisible = true
         resumeAfterTransientLoss = false
 
@@ -894,57 +1019,72 @@ class FloatingService : Service() {
         } catch (_: RuntimeException) {
         }
 
-        val root = column().apply {
-            background = rounded(Color.BLACK, 12, TurboColors.stroke, 1)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
         }
-
-        val topBar = row().apply {
-            setBackgroundColor(0xCC0A101C.toInt())
-            setPadding(dp(8), dp(4), dp(6), dp(4))
-        }
-        val handle = label("↔ Geser", 13f, TurboColors.accent, bold = true).apply {
-            contentDescription = "Geser video"
-            isClickable = true
-        }
-        topBar.addView(handle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        fun miniBtn(textLabel: String, action: () -> Unit): TextView = TextView(this).apply {
-            text = textLabel
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            isClickable = true
-            setOnClickListener { action() }
-        }
-
-        topBar.addView(miniBtn("⛶") {
-            videoSize = (videoSize + 1) % 3
-            sizeVideo()
-        })
-        topBar.addView(miniBtn("👁") { toggleControlsVisibility() })
-        topBar.addView(miniBtn("×") { closeVideo() })
-        root.addView(topBar)
-        videoTopBar = topBar
 
         val video = VideoView(this)
-        val frame = FrameLayout(this).apply {
-            addView(
-                video,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    Gravity.CENTER
-                )
+        root.addView(
+            video,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
             )
-            setOnClickListener {
-                if (!controlsVisible) toggleControlsVisibility()
-            }
+        )
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun pillIcon(symbol: String, bgColor: Int = 0x77000000, action: () -> Unit): TextView =
+            TextView(this).apply {
+                text = symbol
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = rounded(bgColor, 14)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                isClickable = true
+                setOnClickListener {
+                    action()
+                    if (controlsVisible && !isVideoMinimized) {
+                        handler.removeCallbacks(autoHideControlsRunnable)
+                        handler.postDelayed(autoHideControlsRunnable, 3000)
+                    }
+                }
+            }
+
+        val topPillRow = row().apply {
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val minBtn = pillIcon("—") { toggleVideoMinimize() }
+        val fullBtn = pillIcon("⛶") { applyVideoFullFit() }
+        val closeBtn = pillIcon("×", 0x88B93242.toInt()) { closeVideo() }
+        videoMinBtn = minBtn
+        videoFullBtn = fullBtn
+        topPillRow.addView(minBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(6) })
+        topPillRow.addView(fullBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(6) })
+        topPillRow.addView(closeBtn)
+
+        overlay.addView(
+            topPillRow,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            )
+        )
 
         val bottomBar = column().apply {
-            setBackgroundColor(0xCC0A101C.toInt())
-            setPadding(dp(8), dp(2), dp(8), dp(6))
+            background = rounded(0x66000000, 14)
+            setPadding(dp(10), dp(4), dp(10), dp(6))
         }
         val seek = SeekBar(this).apply {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -957,6 +1097,7 @@ class FloatingService : Service() {
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {
                     userSeeking = true
+                    handler.removeCallbacks(autoHideControlsRunnable)
                 }
 
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -965,19 +1106,22 @@ class FloatingService : Service() {
                         video.seekTo(seekBar?.progress ?: 0)
                     } catch (_: RuntimeException) {
                     }
+                    if (!isVideoMinimized) {
+                        handler.postDelayed(autoHideControlsRunnable, 3000)
+                    }
                 }
             })
         }
         bottomBar.addView(seek)
 
         val ctrlRow = row()
-        ctrlRow.addView(miniBtn("⏪10") {
+        ctrlRow.addView(pillIcon("⏪10", Color.TRANSPARENT) {
             try {
                 video.seekTo((video.currentPosition - 10_000).coerceAtLeast(0))
             } catch (_: RuntimeException) {
             }
         })
-        val playBtn = miniBtn("▶") {
+        val playBtn = pillIcon("▶", Color.TRANSPARENT) {
             try {
                 if (video.isPlaying) {
                     video.pause()
@@ -993,14 +1137,14 @@ class FloatingService : Service() {
         }
         videoPlayBtn = playBtn
         ctrlRow.addView(playBtn)
-        ctrlRow.addView(miniBtn("10⏩") {
+        ctrlRow.addView(pillIcon("10⏩", Color.TRANSPARENT) {
             try {
                 val dur = video.duration.coerceAtLeast(0)
                 video.seekTo((video.currentPosition + 10_000).coerceAtMost(dur))
             } catch (_: RuntimeException) {
             }
         })
-        val muteBtn = miniBtn("🔊") {
+        val muteBtn = pillIcon("🔊", Color.TRANSPARENT) {
             isMuted = !isMuted
             videoMuteBtn?.text = if (isMuted) "🔇" else "🔊"
             applyVolume()
@@ -1008,24 +1152,121 @@ class FloatingService : Service() {
         videoMuteBtn = muteBtn
         ctrlRow.addView(muteBtn)
 
-        val timeLbl = label("00:00 / 00:00", 11f, TurboColors.textMuted).apply {
+        val timeLbl = label("00:00 / 00:00", 11f, Color.WHITE).apply {
             gravity = Gravity.END
         }
         videoTimeLabel = timeLbl
         ctrlRow.addView(timeLbl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bottomBar.addView(ctrlRow)
 
-        root.addView(bottomBar)
+        overlay.addView(
+            bottomBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                leftMargin = dp(8)
+                rightMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        )
+
+        root.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        controlsOverlay = overlay
         videoBottomBar = bottomBar
         videoSeekBar = seek
 
-        val p = baseParams(dp(280), dp(240)).apply {
-            x = dp(10)
-            y = dp(72)
-        }
+        val s = screen()
+        val p = baseParams(s.width(), s.height())
         videoBox = root
         player = video
         vp = p
+
+        val scaleDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val curP = vp ?: return false
+                    val oldW = curP.width
+                    val oldH = curP.height
+                    val centerX = curP.x + oldW / 2
+                    val centerY = curP.y + oldH / 2
+                    val desiredW = (oldW * detector.scaleFactor).roundToInt()
+                    val (newW, newH) = computeAspectSize(desiredW)
+                    curP.width = newW
+                    curP.height = newH
+                    curP.x = centerX - newW / 2
+                    curP.y = centerY - newH / 2
+                    isVideoMinimized = newW <= dp(145)
+                    updateVideoControlMode()
+                    clamp(curP)
+                    update(videoBox, curP)
+                    return true
+                }
+            }
+        )
+
+        var dragStartX = 0f
+        var dragStartY = 0f
+        var winStartX = 0
+        var winStartY = 0
+        var moved = false
+        var wasScaling = false
+
+        root.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (scaleDetector.isInProgress || event.pointerCount > 1) {
+                wasScaling = true
+                return@setOnTouchListener true
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragStartX = event.rawX
+                    dragStartY = event.rawY
+                    winStartX = p.x
+                    winStartY = p.y
+                    moved = false
+                    wasScaling = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (wasScaling) {
+                        dragStartX = event.rawX
+                        dragStartY = event.rawY
+                        winStartX = p.x
+                        winStartY = p.y
+                        wasScaling = false
+                        return@setOnTouchListener true
+                    }
+                    val dx = event.rawX - dragStartX
+                    val dy = event.rawY - dragStartY
+                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
+                    if (moved) {
+                        p.x = winStartX + dx.toInt()
+                        p.y = winStartY + dy.toInt()
+                        clamp(p)
+                        update(root, p)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved && !wasScaling) {
+                        setVideoControlsVisible(!controlsVisible)
+                    }
+                    wasScaling = false
+                    true
+                }
+                else -> true
+            }
+        }
 
         audioFocus = AudioFocusHelper(
             context = this,
@@ -1068,24 +1309,25 @@ class FloatingService : Service() {
             if (mp.videoWidth > 0 && mp.videoHeight > 0) {
                 videoWidth = mp.videoWidth
                 videoHeight = mp.videoHeight
-                sizeVideo()
             }
+            applyVideoFullFit()
             applyVolume()
             audioFocus?.request()
             video.start()
+            setVideoControlsVisible(true)
             handler.removeCallbacks(videoProgressTick)
             handler.post(videoProgressTick)
         }
         video.setOnCompletionListener {
             videoPlayBtn?.text = "▶"
             audioFocus?.abandon()
+            setVideoControlsVisible(true)
         }
 
-        attachDrag(handle, root, p)
         try {
             clamp(p)
             wm.addView(root, p)
-            sizeVideo()
+            applyVideoFullFit()
             video.setVideoURI(uri)
         } catch (_: RuntimeException) {
             closeVideo()
@@ -1114,7 +1356,14 @@ class FloatingService : Service() {
             clamp(it)
             update(notesBox, it)
         }
-        sizeVideo()
+        if (videoBox != null && !isVideoMinimized) {
+            applyVideoFullFit()
+        } else {
+            vp?.let {
+                clamp(it)
+                update(videoBox, it)
+            }
+        }
         scheduleTuck()
     }
 
@@ -1136,6 +1385,7 @@ class FloatingService : Service() {
         bp = null
         cachedApps = emptyList()
         appExecutor.shutdownNow()
+        ShizukuBridge.unbind(applicationContext)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
