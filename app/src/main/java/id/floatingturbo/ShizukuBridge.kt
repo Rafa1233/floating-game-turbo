@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 import java.util.concurrent.Executors
 
 internal object ShizukuBridge {
@@ -27,9 +28,14 @@ internal object ShizukuBridge {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var lastError: String? = null
+
+    private var pendingEnableCallback: ((String) -> Unit)? = null
     private var onStateChange: (() -> Unit)? = null
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        lastError = null
         if (hasPermission()) bindInternal()
         notifyChange()
     }
@@ -37,13 +43,17 @@ internal object ShizukuBridge {
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         service = null
         binding = false
+        lastError = "Binder terputus"
         notifyChange()
     }
 
     private val permissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == 100 && grantResult == PackageManager.PERMISSION_GRANTED) {
+                lastError = null
                 bindInternal()
+            } else if (requestCode == 100) {
+                lastError = "Izin Shizuku ditolak"
             }
             notifyChange()
         }
@@ -52,6 +62,12 @@ internal object ShizukuBridge {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = IShizukuShellService.Stub.asInterface(binder)
             binding = false
+            lastError = null
+            val pending = pendingEnableCallback
+            pendingEnableCallback = null
+            if (pending != null) {
+                runEnableFreeform(pending)
+            }
             notifyChange()
         }
 
@@ -63,7 +79,8 @@ internal object ShizukuBridge {
     }
 
     fun init(context: Context, listener: (() -> Unit)? = null) {
-        appContext = context.applicationContext
+        val ctx = context.applicationContext
+        appContext = ctx
         if (listener != null) onStateChange = listener
         if (!initialized) {
             initialized = true
@@ -71,6 +88,13 @@ internal object ShizukuBridge {
                 Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
                 Shizuku.addBinderDeadListener(binderDeadListener)
                 Shizuku.addRequestPermissionResultListener(permissionListener)
+            } catch (t: Throwable) {
+                lastError = t.javaClass.simpleName
+            }
+        }
+        if (!isBinderAlive()) {
+            try {
+                ShizukuProvider.requestBinderForNonProviderProcess(ctx)
             } catch (_: Throwable) {
             }
         }
@@ -89,7 +113,8 @@ internal object ShizukuBridge {
 
     fun isBinderAlive(): Boolean = try {
         Shizuku.pingBinder()
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        lastError = t.javaClass.simpleName
         false
     }
 
@@ -97,7 +122,8 @@ internal object ShizukuBridge {
         isBinderAlive() &&
             !Shizuku.isPreV11() &&
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        lastError = t.javaClass.simpleName
         false
     }
 
@@ -108,6 +134,24 @@ internal object ShizukuBridge {
         !hasPermission() -> "Shizuku aktif (butuh izin)"
         service == null -> "Menghubungkan Shizuku..."
         else -> "Shizuku siap (Mode Freeform)"
+    }
+
+    fun diagnosticText(context: Context): String {
+        val provOk = try {
+            context.packageManager.resolveContentProvider("${context.packageName}.shizuku", 0) != null
+        } catch (_: Throwable) {
+            false
+        }
+        val appOk = try {
+            context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        val ping = isBinderAlive()
+        val perm = hasPermission()
+        val err = lastError?.let { " • Err:$it" } ?: ""
+        return "Prov:$provOk • ShizukuApp:$appOk • Ping:$ping • Izin:$perm$err"
     }
 
     fun requestPermission(context: Context): Boolean {
@@ -121,7 +165,8 @@ internal object ShizukuBridge {
                 Shizuku.requestPermission(100)
                 true
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            lastError = t.javaClass.simpleName + ":" + (t.message ?: "")
             false
         }
     }
@@ -141,19 +186,33 @@ internal object ShizukuBridge {
         binding = true
         try {
             Shizuku.bindUserService(serviceArgs(ctx), connection)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
             binding = false
+            lastError = "Bind:${t.javaClass.simpleName}"
         }
     }
 
     fun enableFreeform(context: Context, onResult: (String) -> Unit) {
         init(context)
-        val s = service
-        if (s == null) {
-            bindInternal()
-            onResult("Shizuku belum terhubung. Pastikan Shizuku berjalan & diizinkan.")
+        if (!isBinderAlive()) {
+            onResult("Shizuku belum terdeteksi (Ping=false). Buka aplikasi Shizuku lalu coba lagi.")
             return
         }
+        if (!hasPermission()) {
+            requestPermission(context)
+            onResult("Silakan izinkan Shizuku pada popup yang muncul.")
+            return
+        }
+        if (service != null) {
+            runEnableFreeform(onResult)
+        } else {
+            pendingEnableCallback = onResult
+            bindInternal()
+        }
+    }
+
+    private fun runEnableFreeform(onResult: (String) -> Unit) {
+        val s = service ?: return
         executor.execute {
             val res = try {
                 s.enableFreeform()

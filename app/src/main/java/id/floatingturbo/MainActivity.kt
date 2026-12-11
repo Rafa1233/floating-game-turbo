@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -26,9 +28,21 @@ class MainActivity : Activity() {
     private lateinit var overlayChip: TextView
     private lateinit var notifChip: TextView
     private lateinit var shizukuStatusView: TextView
+    private lateinit var shizukuDiagView: TextView
     private lateinit var hzCardSub: TextView
     private lateinit var toggleTurboBtn: TextView
     private var videoModePip = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val shizukuPoll = object : Runnable {
+        override fun run() {
+            if (!ShizukuBridge.isReady()) {
+                ShizukuBridge.init(applicationContext)
+                refreshStatus()
+            }
+            handler.postDelayed(this, 1200)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -182,7 +196,7 @@ class MainActivity : Activity() {
             background = rounded(TurboColors.surface, 16, TurboColors.stroke, 1)
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
-        val shizukuHeader = row().apply { setPadding(0, 0, 0, dp(8)) }
+        val shizukuHeader = row().apply { setPadding(0, 0, 0, dp(4)) }
         shizukuHeader.addView(
             label("MODE SHIZUKU (TANPA ROOT)", 11.5f, TurboColors.accent, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -190,6 +204,11 @@ class MainActivity : Activity() {
         shizukuStatusView = label("...", 11f, TurboColors.textMuted)
         shizukuHeader.addView(shizukuStatusView)
         shizukuCard.addView(shizukuHeader)
+
+        shizukuDiagView = label("", 10f, TurboColors.textMuted).apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        shizukuCard.addView(shizukuDiagView)
 
         @Suppress("UseSwitchCompatOrMaterialCode")
         val shizukuSwitch = Switch(this).apply {
@@ -207,7 +226,7 @@ class MainActivity : Activity() {
         shizukuBtnRow.addView(
             turboButton("Izinkan Shizuku", TurboColors.accentDark) {
                 if (!ShizukuBridge.requestPermission(this)) {
-                    toast("Jalankan aplikasi Shizuku dulu via Wireless Debugging.")
+                    toast("Shizuku belum merespons. Cek status diagnostik di atas atau buka Shizuku.")
                     val launchShizuku = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                     if (launchShizuku != null) {
                         try {
@@ -216,6 +235,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
+                refreshStatus()
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         )
@@ -368,7 +388,7 @@ class MainActivity : Activity() {
 
         root.addView(
             label(
-                "Cara pakai Shizuku: Aktifkan Shizuku lewat Wireless Debugging → ketuk 'Izinkan Shizuku' → ketuk 'Aktifkan Freeform OS' (restart HP jika diperlukan). Pada TECNO HiOS, atur baterai ke Tidak Dibatasi agar layanan tetap berjalan.",
+                "Pada TECNO HiOS, atur baterai ke Tidak Dibatasi agar layanan tetap berjalan.",
                 11f,
                 TurboColors.textMuted
             )
@@ -385,9 +405,17 @@ class MainActivity : Activity() {
         ShizukuBridge.init(applicationContext) { refreshStatus() }
         applyHz()
         refreshStatus()
+        handler.removeCallbacks(shizukuPoll)
+        handler.postDelayed(shizukuPoll, 1200)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(shizukuPoll)
+        super.onPause()
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         ShizukuBridge.setStateListener(null)
         super.onDestroy()
     }
@@ -456,6 +484,7 @@ class MainActivity : Activity() {
         shizukuStatusView.setTextColor(
             if (ShizukuBridge.isReady()) TurboColors.accent else TurboColors.textMuted
         )
+        shizukuDiagView.text = ShizukuBridge.diagnosticText(this)
 
         hzCardSub.text = if (highHz) "Aktif (maks ${maxHzText()})" else "Standar (ketuk aktifkan)"
     }
