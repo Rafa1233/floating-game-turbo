@@ -165,7 +165,16 @@ class MainActivity : Activity() {
         addBtn("Pilih video lokal — Floating Resizable") { pickVideo(false) }
         addBtn("Pilih video lokal — PiP Android") { pickVideo(true) }
         addBtn("Pengaturan layar / refresh rate") { openSetting(Settings.ACTION_DISPLAY_SETTINGS) }
-        addBtn("Pengaturan notifikasi / Jangan Ganggu") { openSetting(Settings.ACTION_NOTIFICATION_SETTINGS) }
+        addBtn("Pengaturan notifikasi / Jangan Ganggu") {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                )
+            } catch (_: RuntimeException) {
+                openSetting(Settings.ACTION_SOUND_SETTINGS)
+            }
+        }
         addBtn("Pengaturan baterai aplikasi (HiOS: pilih Tidak Dibatasi)") {
             try {
                 startActivity(
