@@ -25,18 +25,21 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal object TurboColors {
-    val bg = Color.rgb(9, 13, 22)
-    val surface = Color.rgb(16, 23, 36)
-    val card = Color.rgb(22, 32, 49)
-    val cardAlt = Color.rgb(30, 44, 66)
-    val accent = Color.rgb(0, 224, 184)
-    val accentDark = Color.rgb(11, 108, 95)
-    val stroke = Color.argb(55, 255, 255, 255)
-    val accentStroke = Color.argb(120, 0, 224, 184)
-    val textPrimary = Color.WHITE
-    val textMuted = Color.rgb(154, 173, 196)
-    val gold = Color.rgb(255, 196, 46)
-    val danger = Color.rgb(185, 50, 66)
+    val bg = Color.rgb(244, 246, 250)
+    val surface = Color.WHITE
+    val card = Color.rgb(248, 250, 252)
+    val cardAlt = Color.rgb(239, 244, 251)
+    val accent = Color.rgb(13, 148, 136)
+    val accentSoft = Color.rgb(224, 247, 244)
+    val accentDark = Color.rgb(15, 118, 110)
+    val stroke = Color.rgb(226, 232, 240)
+    val accentStroke = Color.rgb(94, 234, 212)
+    val textPrimary = Color.rgb(15, 23, 42)
+    val textMuted = Color.rgb(100, 116, 139)
+    val gold = Color.rgb(217, 119, 6)
+    val danger = Color.rgb(220, 38, 38)
+    val dangerSoft = Color.rgb(254, 226, 226)
+    val dangerText = Color.rgb(185, 28, 28)
 }
 
 internal fun Context.dp(n: Int): Int = (n * resources.displayMetrics.density).roundToInt()
@@ -155,14 +158,6 @@ internal fun Context.ramMetric(): String {
     getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
     val availGb = info.availMem / 1073741824f
     return String.format(Locale.US, "%.1f GB", availGb)
-}
-
-internal fun Context.memoryInfo(): String {
-    val info = ActivityManager.MemoryInfo()
-    getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
-    val avail = info.availMem / 1048576L
-    val total = info.totalMem / 1048576L
-    return "RAM $avail/$total MB"
 }
 
 internal fun Context.batteryMetric(): String {

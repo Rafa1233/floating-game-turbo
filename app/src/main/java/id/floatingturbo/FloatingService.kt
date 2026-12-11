@@ -328,8 +328,8 @@ class FloatingService : Service() {
         p.x = if (leftEdge) 0 else screen().width() - p.width
         bubble?.apply {
             text = ""
-            alpha = 0.50f
-            background = rounded(0xCCFFFFFF.toInt(), 4)
+            alpha = 0.65f
+            background = rounded(0xEEFFFFFF.toInt(), 4, 0x440F172A, 1)
         }
         clamp(p)
         update(bubble, p)
@@ -344,8 +344,9 @@ class FloatingService : Service() {
         bubble?.apply {
             text = "⚡"
             textSize = 18f
-            alpha = 0.95f
-            background = rounded(0xCC0D1624.toInt(), 24, 0xBBFFFFFF.toInt(), 1)
+            setTextColor(TurboColors.textPrimary)
+            alpha = 0.96f
+            background = rounded(0xF8FFFFFF.toInt(), 24, TurboColors.stroke, 1)
         }
         clamp(p)
         update(bubble, p)
@@ -361,8 +362,8 @@ class FloatingService : Service() {
             text = "⚡"
             textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = rounded(0xCC0D1624.toInt(), 24, 0xBBFFFFFF.toInt(), 1)
+            setTextColor(TurboColors.textPrimary)
+            background = rounded(0xF8FFFFFF.toInt(), 24, TurboColors.stroke, 1)
             contentDescription = "Buka Game Turbo"
             isClickable = true
             setOnClickListener {
@@ -468,21 +469,21 @@ class FloatingService : Service() {
         handler.removeCallbacks(tuckRunnable)
 
         val root = column().apply {
-            background = rounded(0xEB0A101B.toInt(), 20, 0x33FFFFFF, 1)
+            background = rounded(0xFAFFFFFF.toInt(), 20, TurboColors.stroke, 1)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
         val header = row()
         header.addView(
-            label("⚡ GAME TURBO", 15f, Color.WHITE, bold = true),
+            label("⚡ GAME TURBO", 15f, TurboColors.textPrimary, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         val closeBtn = TextView(this).apply {
             text = "×"
             textSize = 18f
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             gravity = Gravity.CENTER
-            background = rounded(0x22FFFFFF, 14)
+            background = rounded(TurboColors.cardAlt, 14)
             setPadding(dp(10), dp(2), dp(10), dp(2))
             setOnClickListener { closePanel() }
         }
@@ -493,7 +494,8 @@ class FloatingService : Service() {
         val telemetry = label(
             "${ramMetric()}  •  ${batteryMetric()}  •  ${activeHzText()}  •  $shizukuTag",
             10.5f,
-            TurboColors.accent
+            TurboColors.accentDark,
+            bold = true
         ).apply {
             setPadding(0, dp(4), 0, dp(8))
         }
@@ -506,17 +508,24 @@ class FloatingService : Service() {
             val tile = column().apply {
                 gravity = Gravity.CENTER
                 background = rounded(
-                    if (active) 0x3300E0B8 else 0x1AFFFFFF,
+                    if (active) TurboColors.accentSoft else TurboColors.card,
                     12,
-                    if (active) TurboColors.accentStroke else 0x1AFFFFFF,
+                    if (active) TurboColors.accentStroke else TurboColors.stroke,
                     1
                 )
                 setPadding(dp(6), dp(8), dp(6), dp(8))
                 isClickable = true
                 setOnClickListener { action() }
             }
-            tile.addView(label(iconText, 15f, Color.WHITE).apply { gravity = Gravity.CENTER })
-            tile.addView(label(titleText, 10.5f, TurboColors.textMuted).apply { gravity = Gravity.CENTER })
+            tile.addView(label(iconText, 15f, TurboColors.textPrimary).apply { gravity = Gravity.CENTER })
+            tile.addView(
+                label(
+                    titleText,
+                    10.5f,
+                    if (active) TurboColors.accentDark else TurboColors.textMuted,
+                    bold = active
+                ).apply { gravity = Gravity.CENTER }
+            )
             quickRow.addView(
                 tile,
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -558,7 +567,7 @@ class FloatingService : Service() {
         root.addView(quickRow)
 
         val searchRow = row().apply {
-            background = rounded(0x14FFFFFF, 12, 0x22FFFFFF, 1)
+            background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
             setPadding(dp(10), dp(2), dp(6), dp(2))
         }
         lateinit var searchBox: EditText
@@ -577,7 +586,7 @@ class FloatingService : Service() {
         searchBox = EditText(this).apply {
             hint = "Cari game atau aplikasi..."
             setHintTextColor(TurboColors.textMuted)
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             textSize = 12.5f
             background = null
             isSingleLine = true
@@ -655,9 +664,9 @@ class FloatingService : Service() {
                     val tile = column().apply {
                         gravity = Gravity.CENTER_HORIZONTAL
                         background = rounded(
-                            if (isFav) 0x2600E0B8 else 0x12FFFFFF,
+                            if (isFav) TurboColors.accentSoft else TurboColors.card,
                             14,
-                            if (isFav) TurboColors.accentStroke else Color.TRANSPARENT,
+                            if (isFav) TurboColors.accentStroke else TurboColors.stroke,
                             1
                         )
                         setPadding(dp(6), dp(8), dp(6), dp(8))
@@ -708,7 +717,7 @@ class FloatingService : Service() {
                     val titleView = TextView(this).apply {
                         text = entry.title
                         textSize = 11f
-                        setTextColor(Color.WHITE)
+                        setTextColor(TurboColors.textPrimary)
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -786,12 +795,12 @@ class FloatingService : Service() {
         notesEditable = true
 
         val root = column().apply {
-            background = rounded(0xEB0A101B.toInt(), 16, TurboColors.accentStroke, 1)
+            background = rounded(0xFAFFFFFF.toInt(), 16, TurboColors.stroke, 1)
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
 
         val header = row()
-        val dragHandle = label("↔ Catatan", 13f, TurboColors.accent, bold = true).apply {
+        val dragHandle = label("↔ Catatan", 13f, TurboColors.accentDark, bold = true).apply {
             isClickable = true
         }
         header.addView(dragHandle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -801,18 +810,20 @@ class FloatingService : Service() {
             text = "✎ Ketik"
             textSize = 11.5f
             setTextColor(Color.WHITE)
-            background = rounded(TurboColors.accentDark, 10)
+            background = rounded(TurboColors.accent, 10)
             setPadding(dp(9), dp(5), dp(9), dp(5))
         }
         modeBtn.setOnClickListener {
             notesEditable = !notesEditable
             if (notesEditable) {
                 modeBtn.text = "✎ Ketik"
-                modeBtn.background = rounded(TurboColors.accentDark, 10)
+                modeBtn.setTextColor(Color.WHITE)
+                modeBtn.background = rounded(TurboColors.accent, 10)
                 setWindowFocusable(notesBox, np, true)
                 showKeyboard(noteInput)
             } else {
                 modeBtn.text = "🔒 Kunci"
+                modeBtn.setTextColor(TurboColors.textPrimary)
                 modeBtn.background = rounded(TurboColors.cardAlt, 10)
                 hideKeyboard(noteInput)
                 noteInput.clearFocus()
@@ -839,7 +850,7 @@ class FloatingService : Service() {
         val closeBtn = TextView(this).apply {
             text = "×"
             textSize = 18f
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             setPadding(dp(10), dp(2), dp(6), dp(2))
             setOnClickListener { closeNotes() }
         }
@@ -849,17 +860,18 @@ class FloatingService : Service() {
         noteInput = EditText(this).apply {
             hint = "Tulis catatan atau strategi di sini..."
             setHintTextColor(TurboColors.textMuted)
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             textSize = 13f
             gravity = Gravity.TOP or Gravity.START
-            background = rounded(0x14FFFFFF, 12, 0x22FFFFFF, 1)
+            background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setText(prefs().getString("floating_note", "") ?: "")
             setOnClickListener {
                 if (!notesEditable) {
                     notesEditable = true
                     modeBtn.text = "✎ Ketik"
-                    modeBtn.background = rounded(TurboColors.accentDark, 10)
+                    modeBtn.setTextColor(Color.WHITE)
+                    modeBtn.background = rounded(TurboColors.accent, 10)
                 }
                 setWindowFocusable(notesBox, np, true)
                 showKeyboard(this)
@@ -1060,7 +1072,7 @@ class FloatingService : Service() {
         }
         val minBtn = pillIcon("—") { toggleVideoMinimize() }
         val fullBtn = pillIcon("⛶") { applyVideoFullFit() }
-        val closeBtn = pillIcon("×", 0x88B93242.toInt()) { closeVideo() }
+        val closeBtn = pillIcon("×", 0x99DC2626.toInt()) { closeVideo() }
         videoMinBtn = minBtn
         videoFullBtn = fullBtn
         topPillRow.addView(minBtn, LinearLayout.LayoutParams(

@@ -80,7 +80,7 @@ class PlayerActivity : Activity() {
         )
 
         controls = column().apply {
-            setBackgroundColor(0xCC0A101C.toInt())
+            setBackgroundColor(0xCC0F172A.toInt())
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
 
@@ -108,12 +108,13 @@ class PlayerActivity : Activity() {
         }
         controls.addView(seekBar)
 
-        timeLabel = label("00:00 / 00:00", 12f, TurboColors.textMuted)
+        timeLabel = label("00:00 / 00:00", 12f, Color.WHITE)
         controls.addView(timeLabel)
 
+        val darkBtnFill = Color.rgb(30, 41, 59)
         val btnRow = row()
         btnRow.addView(
-            turboButton("-10d") {
+            turboButton("-10d", darkBtnFill, Color.WHITE) {
                 try {
                     video.seekTo((video.currentPosition - 10_000).coerceAtLeast(0))
                 } catch (_: RuntimeException) {
@@ -121,7 +122,7 @@ class PlayerActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         )
-        playBtn = turboButton("Jeda", TurboColors.accentDark) {
+        playBtn = turboButton("Jeda", TurboColors.accent, Color.WHITE) {
             try {
                 if (video.isPlaying) {
                     video.pause()
@@ -140,7 +141,7 @@ class PlayerActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         )
         btnRow.addView(
-            turboButton("+10d") {
+            turboButton("+10d", darkBtnFill, Color.WHITE) {
                 try {
                     val dur = video.duration.coerceAtLeast(0)
                     video.seekTo((video.currentPosition + 10_000).coerceAtMost(dur))
@@ -149,7 +150,7 @@ class PlayerActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         )
-        muteBtn = turboButton(if (isMuted) "Bisu" else "Suara") {
+        muteBtn = turboButton(if (isMuted) "Bisu" else "Suara", darkBtnFill, Color.WHITE) {
             isMuted = !isMuted
             muteBtn.text = if (isMuted) "Bisu" else "Suara"
             applyVolume()
@@ -159,11 +160,11 @@ class PlayerActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         )
         btnRow.addView(
-            turboButton("PiP") { enterPip() },
+            turboButton("PiP", darkBtnFill, Color.WHITE) { enterPip() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
         )
         btnRow.addView(
-            turboButton("Tutup", TurboColors.danger) { finish() },
+            turboButton("Tutup", TurboColors.danger, Color.WHITE) { finish() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         controls.addView(btnRow)

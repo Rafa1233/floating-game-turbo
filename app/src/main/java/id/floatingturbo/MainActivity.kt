@@ -72,20 +72,19 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(12))
         }
         val titleCol = column()
-        titleCol.addView(label("⚡ GAME TURBO", 21f, Color.WHITE, bold = true))
+        titleCol.addView(label("⚡ GAME TURBO", 21f, TurboColors.textPrimary, bold = true))
         titleCol.addView(label("Floating Hub • Shizuku • Video Overlay", 11.5f, TurboColors.textMuted))
         topBar.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         serviceBadge = TextView(this).apply {
             textSize = 11.5f
-            setTextColor(Color.WHITE)
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
         topBar.addView(serviceBadge)
         root.addView(topBar)
 
         val heroCard = column().apply {
-            background = rounded(TurboColors.surface, 20, TurboColors.accentStroke, 1)
+            background = rounded(TurboColors.surface, 20, TurboColors.stroke, 1)
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
 
@@ -98,7 +97,7 @@ class MainActivity : Activity() {
                 background = rounded(TurboColors.card, 12, TurboColors.stroke, 1)
                 setPadding(dp(6), dp(10), dp(6), dp(10))
             }
-            val valView = label("--", 14f, TurboColors.accent, bold = true).apply {
+            val valView = label("--", 14f, TurboColors.accentDark, bold = true).apply {
                 gravity = Gravity.CENTER
             }
             val lblView = label(title, 10.5f, TurboColors.textMuted).apply {
@@ -153,7 +152,6 @@ class MainActivity : Activity() {
         }
         overlayChip = TextView(this).apply {
             textSize = 12f
-            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(10), dp(10), dp(10))
             isClickable = true
@@ -172,7 +170,6 @@ class MainActivity : Activity() {
         }
         notifChip = TextView(this).apply {
             textSize = 12f
-            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(10), dp(10), dp(10))
             isClickable = true
@@ -191,14 +188,13 @@ class MainActivity : Activity() {
         permRow.addView(notifChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(permRow)
 
-        // Shizuku Card
         val shizukuCard = column().apply {
             background = rounded(TurboColors.surface, 16, TurboColors.stroke, 1)
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         val shizukuHeader = row().apply { setPadding(0, 0, 0, dp(4)) }
         shizukuHeader.addView(
-            label("MODE SHIZUKU (TANPA ROOT)", 11.5f, TurboColors.accent, bold = true),
+            label("MODE SHIZUKU (TANPA ROOT)", 11.5f, TurboColors.accentDark, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         shizukuStatusView = label("...", 11f, TurboColors.textMuted)
@@ -214,7 +210,7 @@ class MainActivity : Activity() {
         val shizukuSwitch = Switch(this).apply {
             text = "Pakai Shizuku untuk buka aplikasi mode Freeform"
             textSize = 12.5f
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             isChecked = prefs().getBoolean("shizukuFreeform", true)
             setOnCheckedChangeListener { _, value ->
                 prefs().edit().putBoolean("shizukuFreeform", value).apply()
@@ -224,9 +220,9 @@ class MainActivity : Activity() {
 
         val shizukuBtnRow = row().apply { setPadding(0, dp(10), 0, 0) }
         shizukuBtnRow.addView(
-            turboButton("Izinkan Shizuku", TurboColors.accentDark) {
+            turboButton("Izinkan Shizuku", TurboColors.accent, Color.WHITE) {
                 if (!ShizukuBridge.requestPermission(this)) {
-                    toast("Shizuku belum merespons. Cek status diagnostik di atas atau buka Shizuku.")
+                    toast("Shizuku belum merespons. Cek status atau buka aplikasi Shizuku.")
                     val launchShizuku = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                     if (launchShizuku != null) {
                         try {
@@ -240,7 +236,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         )
         shizukuBtnRow.addView(
-            turboButton("Aktifkan Freeform OS") {
+            turboButton("Aktifkan Freeform OS", TurboColors.cardAlt, TurboColors.textPrimary) {
                 ShizukuBridge.enableFreeform(this) { msg ->
                     toast(msg)
                     refreshStatus()
@@ -276,8 +272,8 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener { action() }
             }
-            card.addView(label(icon, 20f, Color.WHITE).apply { setPadding(0, 0, 0, dp(6)) })
-            card.addView(label(title, 13.5f, Color.WHITE, bold = true))
+            card.addView(label(icon, 20f, TurboColors.textPrimary).apply { setPadding(0, 0, 0, dp(6)) })
+            card.addView(label(title, 13.5f, TurboColors.textPrimary, bold = true))
             val subView = label(subtitle, 11f, TurboColors.textMuted).apply {
                 setPadding(0, dp(3), 0, 0)
             }
@@ -326,7 +322,7 @@ class MainActivity : Activity() {
         val freeformSwitch = Switch(this).apply {
             text = "Coba launchBounds standar OS"
             textSize = 13f
-            setTextColor(Color.WHITE)
+            setTextColor(TurboColors.textPrimary)
             isChecked = prefs().getBoolean("freeform", true)
             setOnCheckedChangeListener { _, value ->
                 prefs().edit().putBoolean("freeform", value).apply()
@@ -445,19 +441,17 @@ class MainActivity : Activity() {
 
         serviceBadge.text = if (isRun) "● AKTIF" else "○ NONAKTIF"
         serviceBadge.background = rounded(
-            if (isRun) 0x3300E0B8 else 0x1AFFFFFF,
+            if (isRun) TurboColors.accentSoft else TurboColors.cardAlt,
             14,
             if (isRun) TurboColors.accentStroke else TurboColors.stroke,
             1
         )
-        serviceBadge.setTextColor(if (isRun) TurboColors.accent else TurboColors.textMuted)
+        serviceBadge.setTextColor(if (isRun) TurboColors.accentDark else TurboColors.textMuted)
 
         toggleTurboBtn.text = if (isRun) "Hentikan Bubble Game Turbo" else "Aktifkan Bubble Game Turbo"
         toggleTurboBtn.background = rounded(
-            if (isRun) TurboColors.danger else TurboColors.accentDark,
-            14,
-            if (isRun) Color.TRANSPARENT else TurboColors.accentStroke,
-            1
+            if (isRun) TurboColors.danger else TurboColors.accent,
+            14
         )
 
         ramMetricView.text = ramMetric()
@@ -465,16 +459,18 @@ class MainActivity : Activity() {
         hzMetricView.text = "${activeHzText()} / ${maxHzText()}"
 
         overlayChip.text = if (hasOverlay) "✓ Overlay Aktif" else "⚠ Izinkan Overlay"
+        overlayChip.setTextColor(if (hasOverlay) TurboColors.accentDark else TurboColors.dangerText)
         overlayChip.background = rounded(
-            if (hasOverlay) 0x2200E0B8 else 0x33B93242,
+            if (hasOverlay) TurboColors.accentSoft else TurboColors.dangerSoft,
             12,
             if (hasOverlay) TurboColors.accentStroke else TurboColors.danger,
             1
         )
 
         notifChip.text = if (hasNotif) "✓ Notifikasi Aktif" else "⚠ Izinkan Notifikasi"
+        notifChip.setTextColor(if (hasNotif) TurboColors.accentDark else TurboColors.textPrimary)
         notifChip.background = rounded(
-            if (hasNotif) 0x2200E0B8 else 0x22FFFFFF,
+            if (hasNotif) TurboColors.accentSoft else TurboColors.cardAlt,
             12,
             if (hasNotif) TurboColors.accentStroke else TurboColors.stroke,
             1
@@ -482,7 +478,7 @@ class MainActivity : Activity() {
 
         shizukuStatusView.text = ShizukuBridge.statusText()
         shizukuStatusView.setTextColor(
-            if (ShizukuBridge.isReady()) TurboColors.accent else TurboColors.textMuted
+            if (ShizukuBridge.isReady()) TurboColors.accentDark else TurboColors.textMuted
         )
         shizukuDiagView.text = ShizukuBridge.diagnosticText(this)
 
